@@ -1,0 +1,4 @@
+mcp[cli]>=1.9
+httpx>=0.27
+pymongo>=4.13
+uvicorn>=0.30
