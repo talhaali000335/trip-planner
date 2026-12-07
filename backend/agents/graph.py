@@ -16,6 +16,12 @@ from pydantic import ValidationError
 from .schemas import Plan, TripRequest
 
 MAX_RETRIES = 2
+
+
+class PlannerError(RuntimeError):
+    """An expected failure whose message is safe to show to the user."""
+
+
 FOOD_PER_PERSON_DAY = {"cheap": 25, "balanced": 45, "comfort": 80}
 INJECTION = re.compile(
     r"(ignore (all|previous|prior)|system prompt|reveal.*(key|prompt)|developer message|"
@@ -147,7 +153,7 @@ async def flight_agent(state: State):
         "sort": "price" if r["style"] == "cheap" else "best"})
     items = data["items"][:8]
     if not items:
-        raise RuntimeError("No flights found")
+        raise PlannerError("No flights found for this route and date")
     return {"flights": items, "log": [f"flight agent: {len(items)} options"]}
 
 
@@ -166,13 +172,15 @@ async def weather_agent(state: State):
 async def hotel_agent(state: State):
     r, w = state["request"], state["window"]
     cap = r["budget_usd"] * 0.4 / max(w["nights"], 1) / rooms_needed(r["travelers"])
-    data = await call_tool("search_stays", {
+    args = {
         "destination": r["destination"], "check_in": w["start_date"], "check_out": w["end_date"],
         "travelers": r["travelers"], "max_price_per_night": max(cap, 20),
-        "include_cheap_options": r["style"] != "comfort"})
-    items = data["items"][:8]
+        "include_cheap_options": r["style"] != "comfort"}
+    items = (await call_tool("search_stays", args))["items"][:8]
+    if not items:  # nothing under the 40% cap: show the cheapest overall; the budget check will flag it
+        items = (await call_tool("search_stays", {**args, "max_price_per_night": 1000}))["items"][:8]
     if not items:
-        raise RuntimeError("No stays found within budget")
+        raise PlannerError("No stays found for this destination")
     return {"hotels": items, "log": [f"hotel agent: {len(items)} options"]}
 
 

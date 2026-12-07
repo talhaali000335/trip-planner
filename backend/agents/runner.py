@@ -15,7 +15,7 @@ from django.db import close_old_connections
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 
-from .graph import build_graph
+from .graph import PlannerError, build_graph
 
 log = logging.getLogger(__name__)
 PARTIAL_KEYS = ("window", "flights", "weather", "hotels", "budget")
@@ -71,6 +71,9 @@ async def _run(trip_id, graph_input):
 def _thread_main(trip_id, graph_input):
     try:
         asyncio.run(_run(trip_id, graph_input))
+    except PlannerError as e:
+        log.warning("trip %s: %s", trip_id, e)
+        _update_trip(trip_id, status="failed", error=str(e), log_lines=["error: " + str(e)])
     except Exception:
         log.exception("trip %s failed", trip_id)
         try:
